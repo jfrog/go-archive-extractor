@@ -2,11 +2,9 @@ package archive_extractor
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"os"
 
-	"github.com/anchore/ar"
 	"github.com/jfrog/go-archive-extractor/utils"
 )
 
@@ -31,10 +29,7 @@ func (da DebArchiver) ExtractArchive(path string,
 		return err
 	}
 	defer debFile.Close()
-	rc, err := ar.NewReader(debFile)
-	if err != nil {
-		return fmt.Errorf("failed to open deb file: path:%s: %w", path, err)
-	}
+	rc := newArReader(debFile)
 
 	entriesCount := 0
 	for {
@@ -42,16 +37,17 @@ func (da DebArchiver) ExtractArchive(path string,
 			return ErrTooManyEntries
 		}
 		entriesCount++
-		archiveEntry, err := rc.Next()
+		archiveEntry, err := rc.next()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				break
 			}
+			// Not wrapped: callers compare the text of the "unexpected EOF" error.
 			return err
 		}
-		if skipFolderCheck(params) || !utils.IsFolder(archiveEntry.Name) {
+		if skipFolderCheck(params) || !utils.IsFolder(archiveEntry.name) {
 			limitingReader := provider.CreateLimitAggregatingReadCloser(rc)
-			archiveHeader := NewArchiveHeader(limitingReader, archiveEntry.Name, archiveEntry.ModTime.Unix(), archiveEntry.Size)
+			archiveHeader := NewArchiveHeader(limitingReader, archiveEntry.name, archiveEntry.modTime, archiveEntry.size)
 			err = processingFunc(archiveHeader, params)
 			if err != nil {
 				return err
